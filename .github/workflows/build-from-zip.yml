@@ -9,7 +9,7 @@ jobs:
 
       - name: Extract ZIP
         run: |
-          ZIP=MealTracker-updated(1).zip
+          ZIP=MealTracker-updated.zip
           echo "Using $ZIP"
           mkdir -p extracted
           unzip -q "$ZIP" -d extracted
