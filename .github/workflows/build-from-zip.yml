@@ -7,9 +7,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find and extract ZIP
+      - name: Extract ZIP
         run: |
-          ZIP=$(find . -name "*.zip" | head -n 1)
+          ZIP=MealTracker-updated.zip
           echo "Using $ZIP"
           mkdir -p extracted
           unzip -q "$ZIP" -d extracted
@@ -36,5 +36,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: retro-launcher-apk
+          name: MealTracker2-apk
           path: extracted/**/app-debug.apk
+          
