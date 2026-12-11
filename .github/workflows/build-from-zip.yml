@@ -1,20 +1,70 @@
+
 name: Build Android APK
 
 on:
   push:
-    branches: [main, master]
   pull_request:
-  workflow_dispatch:
+  workflow_dispatch:        # "Run workflow" button in the Actions tab
 
 env:
   GODOT_VERSION: "4.3.0"
-  PROJECT_DIR: "."
 
 jobs:
   build-apk:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+
+      - name: Find the Godot project folder
+        run: |
+          P=$(find . -name project.godot -not -path "./.git/*" | head -n 1)
+          if [ -z "$P" ]; then echo "ERROR: project.godot not found in the repository"; exit 1; fi
+          echo "PROJECT_DIR=$(dirname "$P")" >> "$GITHUB_ENV"
+          echo "Project folder: $(dirname "$P")"
+
+      - name: Create Android export preset if the repo lacks one
+        run: |
+          cd "$PROJECT_DIR"
+          if [ -f export_presets.cfg ]; then echo "export_presets.cfg found"; exit 0; fi
+          echo "export_presets.cfg missing - generating it"
+          cat > export_presets.cfg <<'PRESET'
+          [preset.0]
+
+          name="Android"
+          platform="Android"
+          runnable=true
+          advanced_options=false
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter="config/*"
+          exclude_filter="tests/*"
+          export_path="build/CrownAndShadow.apk"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+
+          [preset.0.options]
+
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=1
+          version/name="1.0"
+          package/unique_name="com.crownandshadow.game"
+          package/name="Crown and Shadow"
+          package/signed=true
+          screen/immersive_mode=true
+          permissions/internet=true
+          permissions/access_network_state=true
+          permissions/access_wifi_state=true
+          PRESET
+          sed -i 's/^          //' export_presets.cfg
 
       - uses: actions/setup-java@v4
         with:
@@ -26,39 +76,37 @@ jobs:
         with:
           packages: "platform-tools build-tools;34.0.0 platforms;android-34 cmdline-tools;latest"
 
-      - name: Set up Godot ${{ env.GODOT_VERSION }} (with export templates)
+      - name: Set up Godot ${{ env.GODOT_VERSION }} with export templates
         uses: chickensoft-games/setup-godot@v2
         with:
           version: ${{ env.GODOT_VERSION }}
           use-dotnet: false
           include-templates: true
 
-      - name: Create debug keystore and configure Godot for Android export
+      - name: Configure Godot for Android export
         run: |
-          mkdir -p "$HOME/.config/godot" build
           keytool -genkeypair -v -keystore "$HOME/debug.keystore" \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
             -storepass android -keypass android \
             -dname "CN=Android Debug,O=Android,C=US"
-          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<SETTINGS
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/java_sdk_path = "$JAVA_HOME"
-          export/android/android_sdk_path = "$ANDROID_HOME"
-          export/android/debug_keystore = "$HOME/debug.keystore"
-          export/android/debug_keystore_user = "androiddebugkey"
-          export/android/debug_keystore_pass = "android"
-          SETTINGS
-
-      - name: Import project resources
-        run: godot --headless --path "$PROJECT_DIR" --import || true
+          # let Godot create its own editor settings file, then append our paths to it
+          (cd "$PROJECT_DIR" && godot --headless --editor --quit || true)
+          S="$HOME/.config/godot/editor_settings-4.3.tres"
+          ls -la "$S"
+          {
+            echo "export/android/java_sdk_path = \"$JAVA_HOME\""
+            echo "export/android/android_sdk_path = \"$ANDROID_HOME\""
+            echo "export/android/debug_keystore = \"$HOME/debug.keystore\""
+            echo "export/android/debug_keystore_user = \"androiddebugkey\""
+            echo "export/android/debug_keystore_pass = \"android\""
+          } >> "$S"
 
       - name: Export debug APK
         run: |
-          mkdir -p "$PROJECT_DIR/build"
-          godot --headless --path "$PROJECT_DIR" --export-debug "Android" build/CrownAndShadow.apk
-          ls -la "$PROJECT_DIR/build"
+          cd "$PROJECT_DIR"
+          mkdir -p build
+          godot --headless --export-debug "Android" build/CrownAndShadow.apk
+          ls -la build
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
