@@ -1,50 +1,45 @@
+name: Build Android APK
 
-name: build-from-zip
-on: workflow_dispatch
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
 
 env:
-  GODOT_VERSION: "4.3"
-  ZIP: kingswell_android_v1.gd
+  GODOT_VERSION: "4.3.0"
+  PROJECT_DIR: "."
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04
+  build-apk:
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-
-      - name: Extract ZIP
-        run: |
-          echo "Using $ZIP"
-          mkdir -p extracted
-          unzip -q "$ZIP" -d extracted
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Install Android SDK components
-        run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses > /dev/null || true
-          "$SDKM" "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;23.2.8568313"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools build-tools;34.0.0 platforms;android-34 cmdline-tools;latest"
 
-      - name: Download Godot and export templates
-        run: |
-          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
-          wget -q "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O godot.zip
-          wget -q "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -O templates.tpz
-          unzip -q godot.zip
-          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
-          sudo chmod +x /usr/local/bin/godot
-          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-          unzip -q templates.tpz -d tpl
-          mv tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+      - name: Set up Godot ${{ env.GODOT_VERSION }} (with export templates)
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: ${{ env.GODOT_VERSION }}
+          use-dotnet: false
+          include-templates: true
 
-      - name: Debug keystore and Godot editor settings
+      - name: Create debug keystore and configure Godot for Android export
         run: |
-          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$HOME/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
-          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.config/godot" build
+          keytool -genkeypair -v -keystore "$HOME/debug.keystore" \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
           cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<SETTINGS
           [gd_resource type="EditorSettings" format=3]
 
@@ -56,21 +51,18 @@ jobs:
           export/android/debug_keystore_pass = "android"
           SETTINGS
 
-      - name: Build APK
-        run: |
-          PROJECT=$(find extracted -name "project.godot" | head -n 1)
-          cd "$(dirname "$PROJECT")"
-          godot --headless --path . --import || true
-          godot --headless --path . --import || true
-          mkdir -p build
-          for i in 1 2 3; do
-            godot --headless --path . --export-debug "Android" build/CrownAndShadow.apk && exit 0
-            echo "Build failed (attempt $i), retrying in 30 seconds..."
-            sleep 30
-          done
-          exit 1
+      - name: Import project resources
+        run: godot --headless --path "$PROJECT_DIR" --import || true
 
-      - uses: actions/upload-artifact@v4
+      - name: Export debug APK
+        run: |
+          mkdir -p "$PROJECT_DIR/build"
+          godot --headless --path "$PROJECT_DIR" --export-debug "Android" build/CrownAndShadow.apk
+          ls -la "$PROJECT_DIR/build"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: CrownAndShadow-apk
-          path: extracted/**/build/CrownAndShadow.apk
+          path: ${{ env.PROJECT_DIR }}/build/CrownAndShadow.apk
+          if-no-files-found: error
