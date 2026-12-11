@@ -1,5 +1,10 @@
+
 name: build-from-zip
 on: workflow_dispatch
+
+env:
+  GODOT_VERSION: "4.3"
+  ZIP: Crown_and_Shadow_Godot_Project.zip
 
 jobs:
   build:
@@ -9,7 +14,6 @@ jobs:
 
       - name: Extract ZIP
         run: |
-          ZIP=MealTracker-updated.zip
           echo "Using $ZIP"
           mkdir -p extracted
           unzip -q "$ZIP" -d extracted
@@ -19,16 +23,47 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+      - name: Install Android SDK components
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;23.2.8568313"
+
+      - name: Download Godot and export templates
+        run: |
+          BASE="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          wget -q "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -O godot.zip
+          wget -q "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -O templates.tpz
+          unzip -q godot.zip
+          sudo mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" /usr/local/bin/godot
+          sudo chmod +x /usr/local/bin/godot
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          unzip -q templates.tpz -d tpl
+          mv tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
+
+      - name: Debug keystore and Godot editor settings
+        run: |
+          keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore "$HOME/debug.keystore" -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          mkdir -p "$HOME/.config/godot"
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "$HOME/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
 
       - name: Build APK
         run: |
-          SETTINGS=$(find extracted -name "settings.gradle.kts" | head -n 1)
-          cd "$(dirname "$SETTINGS")"
+          PROJECT=$(find extracted -name "project.godot" | head -n 1)
+          cd "$(dirname "$PROJECT")"
+          godot --headless --path . --import || true
+          mkdir -p build
           for i in 1 2 3; do
-            gradle assembleDebug --no-daemon --stacktrace && exit 0
+            godot --headless --path . --export-debug "Android" build/CrownAndShadow.apk && exit 0
             echo "Build failed (attempt $i), retrying in 30 seconds..."
             sleep 30
           done
@@ -36,6 +71,5 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MealTracker2-apk
-          path: extracted/**/app-debug.apk
-          
+          name: CrownAndShadow-apk
+          path: extracted/**/build/CrownAndShadow.apk
