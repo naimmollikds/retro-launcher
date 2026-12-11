@@ -4,7 +4,7 @@ on: workflow_dispatch
 
 env:
   GODOT_VERSION: "4.3"
-  ZIP: Crown_and_Shadow_Godot_Project.zip
+  ZIP: kingswell_android_v1.gd
 
 jobs:
   build:
