@@ -61,6 +61,7 @@ jobs:
           PROJECT=$(find extracted -name "project.godot" | head -n 1)
           cd "$(dirname "$PROJECT")"
           godot --headless --path . --import || true
+          godot --headless --path . --import || true
           mkdir -p build
           for i in 1 2 3; do
             godot --headless --path . --export-debug "Android" build/CrownAndShadow.apk && exit 0
